@@ -89,6 +89,25 @@ app.use((req, res, next) => {
   }) as express.Response["json"];
 
   res.on("finish", () => {
+    const contentType = String(res.getHeader("Content-Type") || "");
+    const contentLength = res.getHeader("Content-Length");
+    if (
+      req.path.startsWith("/api/") &&
+      req.method !== "HEAD" &&
+      res.statusCode >= 200 &&
+      res.statusCode < 300 &&
+      res.statusCode !== 204 &&
+      res.statusCode !== 205 &&
+      /application\/json/i.test(contentType) &&
+      (contentLength === undefined || Number(contentLength) === 0)
+    ) {
+      // Successful JSON API routes should always return a payload. This safe
+      // metadata log helps distinguish an API response bug from an edge proxy
+      // dropping a valid response body.
+      console.error(
+        `[api-empty-json] id=${requestId} method=${req.method} path=${req.path} status=${res.statusCode}`,
+      );
+    }
     if (res.statusCode >= 400) {
       const code =
         typeof res.locals.errorCode === "string"

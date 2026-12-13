@@ -171,7 +171,7 @@ Before publishing or saving:
 
 ## 10. Common problems
 
-**Admin says the API returned an empty or invalid response:** The browser reached something, but it did not return the JSON response the admin expects. Check that the live API origin and website `/api` proxy point to the current backend deployment. On local development, make sure both backend and frontend are running. Check `http://localhost:5000/api/health` locally; do not paste `.env` values into a support message.
+**Admin says the API returned an empty or invalid response:** The admin retries a successful GET with an empty body once. If it still fails, note the section path, HTTP status, request ID and time. Check that the live API origin and website `/api` proxy point to the current backend deployment, then compare the request ID with backend or hosting logs. On local development, make sure both backend and frontend are running and that the backend uses a dedicated test database. Check `http://localhost:5000/api/health` locally; do not paste `.env` values into a support message.
 
 **Sign-in fails:** Check that you are using the right role account and the backend is running. If an owner changes admin credentials in the private backend environment, the backend must be restarted or redeployed. Never share a password to troubleshoot.
 

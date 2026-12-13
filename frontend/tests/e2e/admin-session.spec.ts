@@ -270,3 +270,97 @@ test("selecting Home loads its registered route and saved noindex value", async 
     page.getByLabel("Mark noindex (hide from search engines)"),
   ).toBeChecked();
 });
+
+test("an empty successful admin GET is retried once", async ({ page }) => {
+  let analyticsAttempts = 0;
+  await page.route("**/api/admin/**", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname.replace(/^\/api\/admin/, "");
+    if (path === "/session") {
+      await route.fulfill({ json: { ok: true, role: "owner" } });
+      return;
+    }
+    if (path === "/analytics") {
+      analyticsAttempts += 1;
+      if (analyticsAttempts === 1) {
+        await route.fulfill({
+          status: 200,
+          headers: {
+            "content-type": "application/json; charset=utf-8",
+            "x-request-id": "empty-first-attempt",
+            "access-control-expose-headers": "X-Request-ID",
+          },
+          body: "",
+        });
+        return;
+      }
+      await route.fulfill({
+        headers: { "x-request-id": "valid-second-attempt" },
+        json: {
+          ok: true,
+          days: 30,
+          currentTotal: 18,
+          previousTotal: 0,
+          change: null,
+          uniqueCustomers: 14,
+          repeatCustomers: 3,
+          daily: [],
+          services: [],
+          statuses: [],
+          topPages: [],
+        },
+      });
+      return;
+    }
+    await route.fulfill({ json: { ok: true, items: [], counts: {} } });
+  });
+
+  await page.goto("/vistar-console");
+  await page
+    .getByRole("navigation", { name: "Admin sections" })
+    .getByRole("button", { name: "Performance", exact: true })
+    .click();
+  await expect.poll(() => analyticsAttempts).toBe(2);
+  await expect(page.getByText("18", { exact: true })).toBeVisible();
+  await expect(page.locator('p[role="alert"]')).toHaveCount(0);
+});
+
+test("a repeated empty admin GET shows the response request ID", async ({
+  page,
+}) => {
+  let analyticsAttempts = 0;
+  await page.route("**/api/admin/**", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname.replace(/^\/api\/admin/, "");
+    if (path === "/session") {
+      await route.fulfill({ json: { ok: true, role: "owner" } });
+      return;
+    }
+    if (path === "/analytics") {
+      analyticsAttempts += 1;
+      await route.fulfill({
+        status: 200,
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "x-request-id": `empty-attempt-${analyticsAttempts}`,
+          "access-control-expose-headers": "X-Request-ID",
+        },
+        body: "",
+      });
+      return;
+    }
+    await route.fulfill({ json: { ok: true, items: [], counts: {} } });
+  });
+
+  await page.goto("/vistar-console");
+  await page
+    .getByRole("navigation", { name: "Admin sections" })
+    .getByRole("button", { name: "Performance", exact: true })
+    .click();
+  await expect.poll(() => analyticsAttempts).toBe(2);
+  await expect(page.locator('p[role="alert"]')).toContainText(
+    "Request ID: empty-attempt-2",
+  );
+});

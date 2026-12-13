@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint src",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "build:seo-guide": "node scripts/build-seo-editor-guide-pdf.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.468.0",

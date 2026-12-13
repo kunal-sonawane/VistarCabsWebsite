@@ -764,44 +764,74 @@ export default function AdminConsole() {
     ) => {
       let response: Response;
       let responseText: string;
-      const requestId =
+      const createRequestId = () =>
         window.crypto?.randomUUID?.() ||
         `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-      const controller = new AbortController();
-      const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs);
-      try {
-        response = await fetch(`${api}${path}`, {
-          method,
-          credentials: "include",
-          cache: "no-store",
-          signal: controller.signal,
-          headers: {
-            ...(body instanceof ArrayBuffer
-              ? { "Content-Type": "application/octet-stream" }
-              : body !== undefined && body !== null
-                ? { "Content-Type": "application/json" }
-                : {}),
-            "X-Request-ID": requestId,
-            ...headers,
-          },
-          ...(body === undefined
-            ? {}
-            : {
-                body: body instanceof ArrayBuffer ? body : JSON.stringify(body),
-              }),
-        });
-        responseText = await response.text();
-      } catch (error) {
-        if (error instanceof Error && error.name === "AbortError") {
-          throw new Error(
-            "The admin service did not respond in time. Check the backend status and try again.",
-          );
-        }
-        throw new Error(
-          "Cannot reach the admin service. Check the connection and try again.",
+      let requestId = createRequestId();
+      const send = async () => {
+        const controller = new AbortController();
+        const timeoutId = window.setTimeout(
+          () => controller.abort(),
+          timeoutMs,
         );
-      } finally {
-        window.clearTimeout(timeoutId);
+        try {
+          const currentResponse = await fetch(`${api}${path}`, {
+            method,
+            credentials: "include",
+            cache: "no-store",
+            signal: controller.signal,
+            headers: {
+              ...(body instanceof ArrayBuffer
+                ? { "Content-Type": "application/octet-stream" }
+                : body !== undefined && body !== null
+                  ? { "Content-Type": "application/json" }
+                  : {}),
+              "X-Request-ID": requestId,
+              ...headers,
+            },
+            ...(body === undefined
+              ? {}
+              : {
+                  body:
+                    body instanceof ArrayBuffer
+                      ? body
+                      : JSON.stringify(body),
+                }),
+          });
+          return {
+            response: currentResponse,
+            responseText: await currentResponse.text(),
+          };
+        } catch (error) {
+          if (error instanceof Error && error.name === "AbortError") {
+            throw new Error(
+              "The admin service did not respond in time. Check the backend status and try again.",
+            );
+          }
+          throw new Error(
+            "Cannot reach the admin service. Check the connection and try again.",
+          );
+        } finally {
+          window.clearTimeout(timeoutId);
+        }
+      };
+      try {
+        ({ response, responseText } = await send());
+        // A GET is safe to repeat. Host or CDN restarts can occasionally return
+        // a successful status with no JSON body; retry once before showing it.
+        if (method === "GET" && response.ok && !responseText.trim()) {
+          await new Promise<void>((resolve) =>
+            window.setTimeout(resolve, 250),
+          );
+          requestId = createRequestId();
+          ({ response, responseText } = await send());
+        }
+      } catch (error) {
+        throw new Error(
+          error instanceof Error
+            ? error.message
+            : "Cannot reach the admin service. Check the connection and try again.",
+        );
       }
       let result: unknown = null;
       if (responseText.trim()) {
@@ -838,12 +868,14 @@ export default function AdminConsole() {
       }
       if (!resultObject) {
         const reason = responseText.trim()
-          ? "non-JSON content"
+          ? "a response that is not a JSON object"
           : "an empty body";
         const contentType =
           response.headers.get("content-type") || "unknown content type";
+        const responseRequestId =
+          response.headers.get("X-Request-ID") || requestId;
         throw new Error(
-          `Admin request ${path} received HTTP ${response.status} (${contentType}) from ${response.url || api + path} with ${reason}. The browser may be reaching a website page or an outdated API deployment instead of the JSON admin API.`,
+          `Admin request ${path} received HTTP ${response.status} (${contentType}) from ${response.url || api + path} with ${reason}. Request ID: ${responseRequestId}. Check the API response and hosting proxy logs for this request ID.`,
         );
       }
       return resultObject as Record<string, any>;
@@ -4113,37 +4145,55 @@ function Seo({
             <div className="space-y-3 text-xs leading-5 text-slate-700">
               <p>
                 <b>1. Choose the exact page.</b> Use “Choose for SEO edit”
-                above, then open the arrow to inspect that public URL. Work on
-                one page at a time.
+                above and check the page name, stable ID and fixed URL. Open the
+                arrow to inspect that public page. If the saved list is empty,
+                this page has no SEO override yet; its existing page metadata
+                remains in use until the first save.
               </p>
               <p>
-                <b>2. Set what Google can show.</b> Search title is the page
-                title for search results; Search description is the short
-                summary that may appear below it. Write a unique, accurate title
-                and a useful description for that page. Focus phrase and related
-                keywords are private planning notes, not a ranking switch.
+                <b>2. Write the search metadata.</b> Give this page a unique,
+                accurate title and description. Around 60–70 title characters
+                and 150–160 description characters are useful editing guides,
+                not ranking scores or strict search-engine limits. Blank
+                canonical uses this page’s URL. Only mark noindex when the page
+                should be excluded from search; the saved setting is loaded
+                whenever you choose the page.
               </p>
               <p>
-                <b>3. Edit what visitors read.</b> For the visible headline,
+                <b>3. Keep private planning notes private.</b> Focus phrase,
+                related keywords and page-specific notes help the editors plan.
+                They are not displayed on the website and are not a ranking
+                switch.
+              </p>
+              <p>
+                <b>4. Edit what visitors read.</b> For the visible headline,
                 main image, introduction, sections or FAQs, open{" "}
                 <b>Website content</b>, find the same URL and select{" "}
-                <b>Edit content</b>. Preview first. Keep it Draft for review;
-                choose Published and save to publish page-copy changes.
+                <b>Edit content</b>. Search metadata changes the page head; it
+                does not change the visible page copy. Preview content first,
+                then choose Draft or Published as appropriate.
               </p>
               <p>
-                <b>4. Save metadata and check the result.</b> Saving this SEO
-                form updates that page’s metadata on the live site right away;
-                it has no separate Draft status. Open the live URL again to
-                review. Search engines may take time to revisit it, and no edit
-                guarantees a ranking.
+                <b>5. Save and verify.</b> A successful save applies metadata to
+                the website environment you are using and appears in Saved SEO
+                overrides. Open the same URL and inspect its title, description,
+                canonical and robots metadata. SEO settings have no separate
+                Draft status. Search engines may take time to revisit a page;
+                edits do not guarantee indexing or ranking.
               </p>
               <p>
-                <b>5. Measure and improve.</b> Use <b>Performance</b> for
+                <b>6. Measure and improve.</b> Use <b>Performance</b> for
                 enquiries recorded by this website. Use Google Search Console
                 for impressions, clicks, search queries, indexing and sitemap
                 submission after the site owner connects the property. Paid ad
                 campaigns and spend are managed in Google Ads or Meta Ads
                 Manager.
+              </p>
+              <p>
+                <b>If an API error appears:</b> an empty successful response is
+                retried once. If it persists, share the page path, status,
+                request ID and time with the developer. Never share passwords,
+                cookies or customer data.
               </p>
             </div>
             <div className="rounded-xl bg-white p-3">
@@ -4164,7 +4214,7 @@ function Seo({
                 <br />
                 Visible headline and copy: edit in Website content
                 <br />
-                Search title and description: edit below
+                Search title and description: metadata only
                 <br />
                 Private next-step note: record in “Page-specific SEO notes”
               </p>
