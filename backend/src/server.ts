@@ -4,6 +4,7 @@ import cors from "cors";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import mongoose from "mongoose";
+import { randomUUID } from "node:crypto";
 import { connectDatabase, isDatabaseUnavailable } from "./config/db";
 import inquiriesRouter from "./routes/inquiries";
 import adminRouter from "./routes/admin";
@@ -38,6 +39,76 @@ function canonicalOrigin(value: string) {
 }
 app.disable("x-powered-by");
 app.use(helmet());
+app.use((req, res, next) => {
+  const suppliedId = req.get("x-request-id") || "";
+  const requestId = /^[a-zA-Z0-9-]{8,80}$/.test(suppliedId)
+    ? suppliedId
+    : randomUUID();
+  res.locals.requestId = requestId;
+  res.setHeader("X-Request-ID", requestId);
+
+  const sendJson = res.json.bind(res);
+  res.json = ((body: unknown) => {
+    if (
+      res.statusCode >= 400 &&
+      body !== null &&
+      typeof body === "object" &&
+      !Array.isArray(body)
+    ) {
+      const errorBody = body as Record<string, unknown>;
+      const code =
+        typeof errorBody.code === "string"
+          ? errorBody.code
+          : res.statusCode === 400
+            ? errorBody.errors
+              ? "VALIDATION_ERROR"
+              : "BAD_REQUEST"
+            : res.statusCode === 401
+              ? "UNAUTHENTICATED"
+              : res.statusCode === 403
+                ? "FORBIDDEN"
+                : res.statusCode === 404
+                  ? "NOT_FOUND"
+                  : res.statusCode === 409
+                    ? "CONFLICT"
+                    : "REQUEST_FAILED";
+      res.locals.errorCode = code;
+      const submittedErrors = errorBody.errors;
+      if (
+        submittedErrors &&
+        typeof submittedErrors === "object" &&
+        !Array.isArray(submittedErrors)
+      ) {
+        res.locals.errorFields = Object.keys(submittedErrors)
+          .filter((field) => /^[a-zA-Z0-9_.-]{1,80}$/.test(field))
+          .join(",");
+      }
+      return sendJson({ ...errorBody, code, requestId });
+    }
+    return sendJson(body);
+  }) as express.Response["json"];
+
+  res.on("finish", () => {
+    if (res.statusCode >= 400) {
+      const code =
+        typeof res.locals.errorCode === "string"
+          ? res.locals.errorCode
+          : res.statusCode === 400
+            ? "BAD_REQUEST"
+            : "REQUEST_FAILED";
+      const fields =
+        typeof res.locals.errorFields === "string" && res.locals.errorFields
+          ? ` fields=${res.locals.errorFields}`
+          : "";
+      // Log only request metadata. Do not log headers, cookies, query values,
+      // or the submitted form body.
+      console.warn(
+        `[api-error] id=${requestId} method=${req.method} path=${req.path} status=${res.statusCode} code=${code}${fields}`,
+      );
+    }
+  });
+  next();
+});
 app.use(
   cors({
     origin(origin, callback) {
@@ -60,8 +131,9 @@ app.use(
       );
     },
     credentials: true,
+    exposedHeaders: ["X-Request-ID"],
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
-    allowedHeaders: ["Content-Type", "Authorization"],
+    allowedHeaders: ["Content-Type", "Authorization", "X-Request-ID"],
   }),
 );
 app.use(express.json({ limit: "200kb" }));
@@ -111,10 +183,19 @@ app.use(
     res: express.Response,
     _next: express.NextFunction,
   ) => {
-    console.error(err);
+    const errorType =
+      err && typeof err === "object" && "type" in err
+        ? String(err.type)
+        : "";
     const unavailable = isDatabaseUnavailable(err);
+    const malformedJson = errorType === "entity.parse.failed";
+    const requestTooLarge = errorType === "entity.too.large";
     const status = unavailable
       ? 503
+      : malformedJson
+        ? 400
+        : requestTooLarge
+          ? 413
       : err &&
           typeof err === "object" &&
           "status" in err &&
@@ -123,13 +204,45 @@ app.use(
           err.status < 500
         ? err.status
         : 500;
+    const code = unavailable
+      ? "SERVICE_UNAVAILABLE"
+      : malformedJson
+        ? "MALFORMED_JSON"
+        : requestTooLarge
+          ? "REQUEST_TOO_LARGE"
+          : status === 403
+            ? "ORIGIN_NOT_ALLOWED"
+            : status === 400
+              ? "BAD_REQUEST"
+              : "INTERNAL_ERROR";
+    const requestId = String(res.locals.requestId || "unknown");
+    res.locals.errorCode = code;
+    if (status >= 500) {
+      const errorName =
+        err && typeof err === "object" && "name" in err
+          ? String(err.name)
+          : "UnknownError";
+      // Error objects from body parsers can contain the submitted body. Log
+      // only a safe error class and correlation ID instead.
+      console.error(
+        `[api-error-detail] id=${requestId} name=${errorName} code=${code}`,
+      );
+    }
     res.status(status).json({
       ok: false,
+      code,
       message: unavailable
         ? "Service data is temporarily unavailable while storage reconnects. Please retry shortly."
+        : malformedJson
+          ? "The request body is not valid JSON. Your form data has not been saved."
+          : requestTooLarge
+            ? "This request is too large to process. Your form data has not been saved."
         : status === 403
           ? "This website address is not allowed to access the API. Check FRONTEND_ORIGIN on the backend."
-          : "Something went wrong. Please try again or contact Vistar Cabs directly.",
+          : status === 400
+            ? "The request could not be processed. Check the form fields and try again."
+            : "Something went wrong. Please try again or contact Vistar Cabs directly.",
+      requestId,
     });
   },
 );

@@ -50,7 +50,7 @@ Text, approved feedback and other supported records saved in the admin are store
 4. On a phone, the section menu scrolls horizontally. Tap the section name you need.
 5. Use the refresh button to reload the current section. Use **Sign out** when finished, especially on a shared computer.
 
-Admin sessions expire after eight hours. The backend, frontend and API must be available for admin data to load. A red message in the workspace gives the API error returned for the current screen.
+Admin sessions expire after eight hours. The backend, frontend and API must be available for admin data to load. A red message in the workspace includes the HTTP status, stable error code, any field-level validation details, request ID and save time. Failed saves keep the open form values. If a session expires during a save, sign in again in the prompt; the submitted request is retried once and the open form is preserved. When contacting a developer, share the request ID and timestamp only; never share cookies, tokens or customer data from the Network payload.
 
 Choose **Forgot password?** on the sign-in page to reset the owner password. The reset requires separate codes for the saved recovery email and owner phone. Codes expire after 10 minutes. Local test codes are available only on localhost when `ADMIN_RECOVERY_LOCAL_CODES=true` and the backend is connected to a separate database whose name includes `dev`, `development`, `test` or `local`. Production sends codes by email and SMS and requires SMTP and Twilio settings in the backend's private environment; see `backend/.env.example`. SEO editor passwords continue to be managed in the backend environment.
 
@@ -175,7 +175,7 @@ Before publishing or saving:
 
 **Sign-in fails:** Check that you are using the right role account and the backend is running. If an owner changes admin credentials in the private backend environment, the backend must be restarted or redeployed. Never share a password to troubleshoot.
 
-**A save fails:** Read the red message, check required fields and character limits, and try again. Check whether the session expired; sign in again if needed. If the API or database is unavailable, wait for it to be restored and then reload the section.
+**A save fails:** Read the red message and correct the field named there. The open form values remain in place. Include the displayed request ID and timestamp when reporting a problem. If the session expired, sign in again in the prompt; the failed save is retried once. If the API or database is unavailable, wait for service to return and retry the save without refreshing the form.
 
 **A review does not appear publicly:** Confirm its status is **Published**, the consent box was checked and the save succeeded. Refresh the homepage after a short wait. Draft and archived reviews are not returned to the public site.
 

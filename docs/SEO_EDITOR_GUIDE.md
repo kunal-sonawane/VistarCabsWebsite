@@ -26,7 +26,15 @@ Use **Create a page** in the page-management area. Choose a clear slug and write
 
 ## SEO settings
 
-Open **SEO settings** and select the page path. Write an accurate, distinct title and concise description that match the page. Keep its canonical path aligned with the approved URL. Use noindex for drafts or pages that should not appear in search. Metadata is a guide for search engines; it does not guarantee indexing, rankings or traffic.
+1. Open **SEO workspace** and choose a page from the existing-page directory. The selected page name, stable page ID and route are loaded from the directory; the route is read-only here. The Home page route is `/`.
+2. Enter a distinct search title, description, focus phrase and related keywords. Related keywords are stored as a list. The title and description counters are editorial guidance; longer reasonable text is accepted within the safety limits.
+3. Leave **Canonical path** blank to use the selected page route, or enter a route path or HTTPS URL on the approved Vistar Cabs domain.
+4. Check **Mark noindex** only when that page should be hidden from search. Checked is saved as `noindex: true`; unchecked is saved as `noindex: false`. The selected page's stored value is loaded when you choose it. New content pages default to indexable; existing saved values are not changed in bulk.
+5. Select **Save SEO settings**. A successful save shows a timestamp and reloads the saved record. A rejected save keeps the entered values and shows the field errors, HTTP status, error code and request ID. Share the request ID and timestamp with the developer; do not share cookies, tokens or the raw request payload.
+
+SEO settings use the existing `PUT /api/admin/seo` endpoint and are stored by stable page ID as well as the route path for public lookup. The public page reads the saved title, description, canonical and robots setting when it renders. Private SEO notes are limited to the authenticated admin API and are not returned by the public SEO endpoint.
+
+If the admin session expires while saving, a sign-in prompt appears over the open workspace. Your form remains open, and the submitted save is retried once after you sign in successfully. An unsaved SEO draft is also kept in the current browser tab and restored after a refresh. Metadata is a guide for search engines; it does not guarantee indexing, rankings or traffic. Do not change indexing settings in bulk without owner approval.
 
 ## Images, feedback and campaigns
 

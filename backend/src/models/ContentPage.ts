@@ -51,7 +51,7 @@ const ContentPageSchema = new Schema(
     heroImageId: { type: String, default: "", maxlength: 40 },
     heroImageAlt: { type: String, default: "", trim: true, maxlength: 180 },
     canonicalPath: { type: String, default: "", trim: true, maxlength: 200 },
-    noindex: { type: Boolean, default: true },
+    noindex: { type: Boolean, default: false },
     status: {
       type: String,
       enum: ["draft", "scheduled", "published", "archived"],

@@ -1,6 +1,7 @@
 import { Router, type Request } from "express";
 import express from "express";
 import mongoose from "mongoose";
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import Inquiry from "../models/Inquiry";
 import ContentPage from "../models/ContentPage";
@@ -34,6 +35,44 @@ const safeUrl = z
     (value) => !value || /^https:\/\//i.test(value),
     "Use a secure https:// URL.",
   );
+function isApprovedCanonical(value: string) {
+  if (!value) return true;
+  if (value.startsWith("/"))
+    return (
+      !value.startsWith("//") &&
+      !/[?#\\\\]/.test(value) &&
+      /^\/(?!\/)[a-z0-9\-/]*$/i.test(value)
+    );
+  try {
+    const url = new URL(value);
+    if (
+      url.protocol !== "https:" ||
+      url.username ||
+      url.password ||
+      url.search ||
+      url.hash
+    )
+      return false;
+    const approvedOrigins = [
+      "https://vistarcabs.com",
+      "https://www.vistarcabs.com",
+      ...(process.env.FRONTEND_ORIGIN || "")
+        .split(",")
+        .map((origin) => {
+          try {
+            return new URL(origin.trim()).origin;
+          } catch {
+            return "";
+          }
+        }),
+    ];
+    if (process.env.NODE_ENV === "development")
+      approvedOrigins.push("http://localhost:3000", "http://127.0.0.1:3000");
+    return approvedOrigins.includes(url.origin);
+  } catch {
+    return false;
+  }
+}
 const section = z.object({
   heading: z.string().trim().min(2).max(140),
   body: z.string().trim().min(2).max(5000),
@@ -67,7 +106,7 @@ const pageSchema = z
     heroImageId: z.string().trim().max(40).default(""),
     heroImageAlt: z.string().trim().max(180).default(""),
     canonicalPath: z.string().trim().max(200).default(""),
-    noindex: z.boolean().default(true),
+    noindex: z.boolean().default(false),
     status: z
       .enum(["draft", "scheduled", "published", "archived"])
       .default("draft"),
@@ -88,17 +127,52 @@ const pageSchema = z
   });
 const seoSchema = z
   .object({
+    pageId: z
+      .string()
+      .trim()
+      .min(2)
+      .max(120)
+      .regex(/^[a-z0-9][a-z0-9:-]*$/i)
+      .optional(),
     path: z
       .string()
       .trim()
       .regex(/^\/(?!\/)[a-z0-9\-/]*$/)
       .max(200),
-    title: z.string().trim().min(3).max(70),
-    description: z.string().trim().min(30).max(320),
-    canonicalPath: z.string().trim().max(200).default(""),
+    title: z
+      .string()
+      .trim()
+      .min(3)
+      .max(200)
+      .transform((value) => value.replace(/\s+/g, " ")),
+    description: z
+      .string()
+      .trim()
+      .min(30)
+      .max(1000)
+      .transform((value) => value.replace(/\s+/g, " ")),
+    canonicalPath: z.string().trim().max(320).default("").refine(
+      isApprovedCanonical,
+      "Use a valid page path or an https URL on the approved Vistar Cabs domain.",
+    ),
     noindex: z.boolean().default(false),
-    focusPhrase: z.string().trim().max(100).default(""),
-    targetKeywords: z.array(z.string().trim().min(2).max(80)).max(12).default([]),
+    focusPhrase: z
+      .string()
+      .trim()
+      .max(100)
+      .transform((value) => value.replace(/\s+/g, " "))
+      .default(""),
+    targetKeywords: z
+      .array(
+        z
+          .string()
+          .trim()
+          .min(2)
+          .max(80)
+          .transform((value) => value.replace(/\s+/g, " ")),
+      )
+      .max(12)
+      .default([]),
     seoNotes: z.string().trim().max(1500).default(""),
   })
   .strict();
@@ -927,6 +1001,7 @@ router.get("/seo", requireSeoEditor, async (_req, res, next) => {
   try {
     res.json({
       ok: true,
+      capabilities: { stablePageIds: true },
       items: await SeoOverride.find().sort({ path: 1 }).lean(),
     });
   } catch (error) {
@@ -946,16 +1021,49 @@ router.put("/seo", requireSeoEditor, async (req, res, next) => {
         });
       return;
     }
-    const row = await SeoOverride.findOneAndUpdate(
-      { path: parsed.data.path },
-      { ...parsed.data, updatedBy: actor(req) },
-      {
-        upsert: true,
-        new: true,
-        runValidators: true,
-        setDefaultsOnInsert: true,
-      },
-    );
+    const existingByPath = await SeoOverride.findOne({
+      path: parsed.data.path,
+    });
+    const existingById = parsed.data.pageId
+      ? await SeoOverride.findOne({ pageId: parsed.data.pageId })
+      : null;
+    const existing = existingById || existingByPath;
+    const pageId =
+      parsed.data.pageId ||
+      existingByPath?.pageId ||
+      `legacy-${createHash("sha256").update(parsed.data.path).digest("hex")}`;
+    if (
+      existing?.pageId &&
+      (existing.path !== parsed.data.path ||
+        (existing.pageId !== pageId &&
+          !existing.pageId.startsWith("legacy-")))
+    ) {
+      res.status(409).json({
+        ok: false,
+        code: "PAGE_REGISTRY_CONFLICT",
+        message:
+          "This page ID is already linked to another route. Check the page directory before saving.",
+        errors: {
+          path: ["The selected page ID and route do not match the saved page."],
+        },
+      });
+      return;
+    }
+    const values = { ...parsed.data, pageId, updatedBy: actor(req) };
+    const row = existing
+      ? await SeoOverride.findByIdAndUpdate(existing._id, values, {
+          new: true,
+          runValidators: true,
+        })
+      : await SeoOverride.create(values);
+    if (!row) {
+      res.status(404).json({
+        ok: false,
+        code: "SEO_RECORD_NOT_FOUND",
+        message: "The selected SEO page could not be saved. Reload the page list and try again.",
+      });
+      return;
+    }
     audit(req, "upsert", "seo-override", String(row.id), row.path);
     res.json({ ok: true, item: row });
   } catch (error) {

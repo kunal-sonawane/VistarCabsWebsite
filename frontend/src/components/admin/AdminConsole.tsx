@@ -54,6 +54,52 @@ type Section =
   | "settings"
   | "audit";
 const ADMIN_SESSION_SYNC_KEY = "vistar-admin-session-changed";
+const ADMIN_SECTION_KEY = "vistar-admin-last-section";
+const SEO_DRAFT_KEY = "vistar-admin-seo-draft";
+const SEO_DRAFT_LAST_PAGE_KEY = "vistar-admin-seo-draft-last-page";
+type SeoDraftSnapshot = {
+  pageId: string;
+  path: string;
+  title: string;
+  description: string;
+  canonicalPath: string;
+  noindex: boolean;
+  focusPhrase: string;
+  targetKeywords: string[];
+  seoNotes: string;
+};
+function readSeoDrafts(): Record<string, SeoDraftSnapshot> {
+  try {
+    const stored = window.sessionStorage.getItem(SEO_DRAFT_KEY);
+    const parsed = stored ? (JSON.parse(stored) as unknown) : null;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    return parsed as Record<string, SeoDraftSnapshot>;
+  } catch {
+    return {};
+  }
+}
+function removeSeoDraft(pageId?: string) {
+  try {
+    if (!pageId) {
+      window.sessionStorage.removeItem(SEO_DRAFT_KEY);
+      window.sessionStorage.removeItem(SEO_DRAFT_LAST_PAGE_KEY);
+      return;
+    }
+    const drafts = readSeoDrafts();
+    delete drafts[pageId];
+    if (Object.keys(drafts).length)
+      window.sessionStorage.setItem(SEO_DRAFT_KEY, JSON.stringify(drafts));
+    else window.sessionStorage.removeItem(SEO_DRAFT_KEY);
+    if (window.sessionStorage.getItem(SEO_DRAFT_LAST_PAGE_KEY) === pageId) {
+      const previousPageId = Object.keys(drafts).at(-1) || "";
+      if (previousPageId)
+        window.sessionStorage.setItem(SEO_DRAFT_LAST_PAGE_KEY, previousPageId);
+      else window.sessionStorage.removeItem(SEO_DRAFT_LAST_PAGE_KEY);
+    }
+  } catch {
+    // Storage is optional; the open form remains usable without it.
+  }
+}
 function isTransientAuthError(error: unknown) {
   return (
     error instanceof Error &&
@@ -80,6 +126,49 @@ function notifyAdminSessionChanged() {
   } catch {
     // The current tab still updates its own session state if storage is unavailable.
   }
+}
+function adminResponseError(
+  status: number,
+  contentType: string,
+  result: Record<string, unknown> | null,
+  requestId: string,
+  method: string,
+  path: string,
+) {
+  const code = typeof result?.code === "string" ? result.code : "";
+  const message =
+    typeof result?.message === "string"
+      ? result.message
+      : typeof result?.error === "string"
+        ? result.error
+        : contentType.includes("json")
+          ? `The admin API rejected the request (HTTP ${status}${code ? `, ${code}` : ""}).`
+          : `The admin API returned a non-JSON response (HTTP ${status}). Check that the website and API deployments are compatible.`;
+  const errors = result?.errors;
+  const fieldMessages: string[] = [];
+  if (errors && typeof errors === "object" && !Array.isArray(errors)) {
+    for (const [field, value] of Object.entries(errors)) {
+      const messages = Array.isArray(value)
+        ? value.filter((item): item is string => typeof item === "string")
+        : typeof value === "string"
+          ? [value]
+          : [];
+      if (messages.length) fieldMessages.push(`${field}: ${messages.join(" ")}`);
+    }
+  }
+  const details = fieldMessages.length
+    ? `\n${fieldMessages.join("\n")}`
+    : "";
+  const diagnostic = `\nRequest: ${method} ${path.split("?")[0]} · HTTP status: ${status}${code ? ` · Error code: ${code}` : ""}`;
+  const trace = requestId ? `\nRequest ID: ${requestId}` : "";
+  return `${message}${details}${diagnostic}${trace}`;
+}
+function adminTimestamp() {
+  return new Date().toLocaleString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
 }
 type Row = any;
 type CmsSection = {
@@ -177,7 +266,7 @@ const emptyPage: PageDraft = {
   heroImageId: "",
   heroImageAlt: "",
   canonicalPath: "",
-  noindex: true,
+  noindex: false,
   status: "draft",
   publishAt: "",
 };
@@ -264,54 +353,84 @@ const pageGroups = [
   {
     label: "Core pages",
     items: [
-      ["/", "Home page"],
-      ["/about-us", "About Vistar Cabs"],
-      ["/about-nashik", "Nashik travel guide"],
-      ["/kumbh-mela-nashik", "Simhastha Kumbh travel guide"],
+      { pageId: "home", path: "/", label: "Home page" },
+      {
+        pageId: "about-vistar-cabs",
+        path: "/about-us",
+        label: "About Vistar Cabs",
+      },
+      {
+        pageId: "nashik-travel-guide",
+        path: "/about-nashik",
+        label: "Nashik travel guide",
+      },
+      {
+        pageId: "simhastha-kumbh-travel-guide",
+        path: "/kumbh-mela-nashik",
+        label: "Simhastha Kumbh travel guide",
+      },
     ],
   },
   {
     label: "Service pages",
     items: [
-      ["/outstation-cab-service", "Outstation cab service"],
-      ["/airport-taxi", "Airport transfers"],
-      ["/local-cab-service", "Local cab service"],
-      ["/corporate-cab-service", "Corporate cab service"],
+      {
+        pageId: "outstation-cab-service",
+        path: "/outstation-cab-service",
+        label: "Outstation cab service",
+      },
+      {
+        pageId: "airport-transfers",
+        path: "/airport-taxi",
+        label: "Airport transfers",
+      },
+      {
+        pageId: "local-cab-service",
+        path: "/local-cab-service",
+        label: "Local cab service",
+      },
+      {
+        pageId: "corporate-cab-service",
+        path: "/corporate-cab-service",
+        label: "Corporate cab service",
+      },
     ],
   },
   {
     label: "City pages",
-    items: cities.map((city) => [
-      `/cities/${city.slug}`,
-      `${city.name} city guide`,
-    ]),
+    items: cities.map((city) => ({
+      pageId: `city:${city.slug}`,
+      path: `/cities/${city.slug}`,
+      label: `${city.name} city guide`,
+    })),
   },
   {
     label: "Airport pages",
-    items: airports.map((airport) => [
-      `/airports/${airport.slug}`,
-      `${airport.name} · ${airport.code}`,
-    ]),
+    items: airports.map((airport) => ({
+      pageId: `airport:${airport.code.toLowerCase()}`,
+      path: `/airports/${airport.slug}`,
+      label: `${airport.name} · ${airport.code}`,
+    })),
   },
   {
     label: "Route pages",
-    items: routes.map((route) => [
-      `/${route.slug}`,
-      `${route.from} → ${route.to}`,
-    ]),
+    items: routes.map((route) => ({
+      pageId: `route:${route.slug}`,
+      path: `/${route.slug}`,
+      label: `${route.from} → ${route.to}`,
+    })),
   },
   {
     label: "Destination guides",
-    items: [
-      ...destinationGuides.map((guide) => [
-        `/cities/${guide.citySlug}/${guide.slug}`,
-        `${guide.name} · ${guide.cityName}`,
-      ]),
-    ],
+    items: destinationGuides.map((guide) => ({
+      pageId: `destination:${guide.slug}`,
+      path: `/cities/${guide.citySlug}/${guide.slug}`,
+      label: `${guide.name} · ${guide.cityName}`,
+    })),
   },
 ];
 const pageCatalog = pageGroups.flatMap((group) =>
-  group.items.map(([path, label]) => ({ path, label, group: group.label })),
+  group.items.map((item) => ({ ...item, group: group.label })),
 );
 const inputClass =
   "mt-1.5 min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100";
@@ -362,6 +481,7 @@ function Field({
   autoComplete,
   required = false,
   disabled = false,
+  readOnly = false,
 }: {
   label: string;
   value: string;
@@ -372,6 +492,7 @@ function Field({
   autoComplete?: string;
   required?: boolean;
   disabled?: boolean;
+  readOnly?: boolean;
 }) {
   return (
     <label className={labelClass}>
@@ -386,6 +507,7 @@ function Field({
         maxLength={maxLength}
         required={required}
         disabled={disabled}
+        readOnly={readOnly}
       />
     </label>
   );
@@ -396,12 +518,14 @@ function TextField({
   onChange,
   rows = 4,
   required = false,
+  maxLength,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   rows?: number;
   required?: boolean;
+  maxLength?: number;
 }) {
   return (
     <label className={labelClass}>
@@ -412,6 +536,7 @@ function TextField({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         required={required}
+        maxLength={maxLength}
       />
     </label>
   );
@@ -495,6 +620,17 @@ export default function AdminConsole() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [sessionExpired, setSessionExpired] = useState(false);
+  const [seoDraftReady, setSeoDraftReady] = useState(false);
+  const [seoDraftDirty, setSeoDraftDirty] = useState(false);
+  const saveInFlight = useRef(false);
+  const pendingSave = useRef<{
+    path: string;
+    method: string;
+    body: unknown;
+  } | null>(null);
+  const roleRef = useRef<"owner" | "seo" | "">("");
+  roleRef.current = role;
   const [login, setLogin] = useState({ username: "", password: "" });
   const [recoveryMode, setRecoveryMode] = useState(false);
   const [recoveryChallenge, setRecoveryChallenge] = useState("");
@@ -509,6 +645,8 @@ export default function AdminConsole() {
     phoneCode: string;
   } | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
+  const [supportsStableSeoPageIds, setSupportsStableSeoPageIds] =
+    useState(false);
   const [managedRows, setManagedRows] = useState<Row[]>([]);
   const [mediaAssets, setMediaAssets] = useState<Row[]>([]);
   const [counts, setCounts] = useState<Record<string, number>>({});
@@ -560,6 +698,7 @@ export default function AdminConsole() {
   const clearAdminWorkspace = useCallback(() => {
     setLogin((current) => ({ ...current, password: "" }));
     setRows([]);
+    setSupportsStableSeoPageIds(false);
     setManagedRows([]);
     setMediaAssets([]);
     setCounts({});
@@ -609,7 +748,10 @@ export default function AdminConsole() {
     setImageFile(null);
     setError("");
     setNotice("");
+    setSessionExpired(false);
     setBusy(false);
+    pendingSave.current = null;
+    removeSeoDraft();
   }, []);
 
   const request = useCallback(
@@ -622,6 +764,9 @@ export default function AdminConsole() {
     ) => {
       let response: Response;
       let responseText: string;
+      const requestId =
+        window.crypto?.randomUUID?.() ||
+        `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
       const controller = new AbortController();
       const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs);
       try {
@@ -633,9 +778,10 @@ export default function AdminConsole() {
           headers: {
             ...(body instanceof ArrayBuffer
               ? { "Content-Type": "application/octet-stream" }
-              : body
+              : body !== undefined && body !== null
                 ? { "Content-Type": "application/json" }
                 : {}),
+            "X-Request-ID": requestId,
             ...headers,
           },
           ...(body === undefined
@@ -667,12 +813,29 @@ export default function AdminConsole() {
       }
       const resultObject =
         result && typeof result === "object" && !Array.isArray(result)
-          ? (result as { message?: string; [key: string]: unknown })
+          ? (result as Record<string, unknown>)
           : null;
-      if (!response.ok)
+      if (!response.ok) {
+        const responseRequestId =
+          response.headers.get("X-Request-ID") ||
+          (typeof resultObject?.requestId === "string"
+            ? resultObject.requestId
+            : requestId);
+        if (response.status === 401 && roleRef.current && path !== "/session") {
+          setSessionExpired(true);
+          setNotice("");
+        }
         throw new Error(
-          resultObject?.message || `Request failed (${response.status}).`,
+          adminResponseError(
+            response.status,
+            response.headers.get("content-type") || "unknown content type",
+            resultObject,
+            responseRequestId,
+            method,
+            path,
+          ),
         );
+      }
       if (!resultObject) {
         const reason = responseText.trim()
           ? "non-JSON content"
@@ -724,6 +887,10 @@ export default function AdminConsole() {
             target === "dutySlips" ? "/duty-slips" : `/${target}`,
           );
           setRows(body.items || []);
+          if (target === "seo")
+            setSupportsStableSeoPageIds(
+              body.capabilities?.stablePageIds === true,
+            );
           if (target === "media") setMediaAssets(body.items || []);
           if (
             target === "vehicles" ||
@@ -749,10 +916,12 @@ export default function AdminConsole() {
             coverageSummary: x.coverageSummary || "",
           });
         }
+        return true;
       } catch (e) {
         setError(
           e instanceof Error ? e.message : "Could not load this admin section.",
         );
+        return false;
       } finally {
         setBusy(false);
       }
@@ -793,9 +962,10 @@ export default function AdminConsole() {
             setRole(nextRole);
             setSection("overview");
           } else if (!nextRole && role) {
-            clearAdminWorkspace();
-            setRole("");
-            setSection("overview");
+            setSessionExpired(true);
+            setError(
+              "Your secure session expired. Sign in again to continue; the values in your open form are still here.",
+            );
           }
         })
         .catch((error) => {
@@ -804,9 +974,10 @@ export default function AdminConsole() {
             error instanceof Error &&
             error.message.includes("Please sign in")
           ) {
-            clearAdminWorkspace();
-            setRole("");
-            setSection("overview");
+            setSessionExpired(true);
+            setError(
+              "Your secure session expired. Sign in again to continue; the values in your open form are still here.",
+            );
           }
         });
     };
@@ -824,6 +995,64 @@ export default function AdminConsole() {
   useEffect(() => {
     if (role) void load(section);
   }, [role, section, load]);
+  useEffect(() => {
+    try {
+      const savedSection = window.sessionStorage.getItem(ADMIN_SECTION_KEY);
+      if (savedSection && savedSection in items)
+        setSection(savedSection as Section);
+      const drafts = readSeoDrafts();
+      const lastDraftPageId = window.sessionStorage.getItem(
+        SEO_DRAFT_LAST_PAGE_KEY,
+      );
+      const draft = lastDraftPageId ? drafts[lastDraftPageId] : null;
+      if (draft) {
+        const registeredPage = pageCatalog.find(
+          (item) =>
+            item.pageId === draft.pageId && item.path === draft.path,
+        );
+        if (registeredPage) {
+          setSeo({
+            ...initialSeo,
+            ...draft,
+            pageName: registeredPage.label,
+            targetKeywords: Array.isArray(draft.targetKeywords)
+              ? draft.targetKeywords.filter(
+                  (keyword): keyword is string => typeof keyword === "string",
+                )
+              : [],
+          });
+          setSeoDraftDirty(true);
+          setNotice("An unsaved SEO draft was restored from this browser tab.");
+        }
+      }
+    } catch {
+      // Ignore unavailable or malformed session storage and keep form editing available.
+    } finally {
+      setSeoDraftReady(true);
+    }
+  }, []);
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(ADMIN_SECTION_KEY, section);
+      if (!seoDraftReady || !seoDraftDirty || !seo.pageId || !seo.path) return;
+      const drafts = readSeoDrafts();
+      drafts[seo.pageId] = {
+          pageId: seo.pageId,
+          path: seo.path,
+          title: seo.title,
+          description: seo.description,
+          canonicalPath: seo.canonicalPath,
+          noindex: seo.noindex,
+          focusPhrase: seo.focusPhrase,
+          targetKeywords: seo.targetKeywords,
+          seoNotes: seo.seoNotes,
+      };
+      window.sessionStorage.setItem(SEO_DRAFT_KEY, JSON.stringify(drafts));
+      window.sessionStorage.setItem(SEO_DRAFT_LAST_PAGE_KEY, seo.pageId);
+    } catch {
+      // Storage is optional; in-memory form state remains the source while the tab is open.
+    }
+  }, [section, seo, seoDraftDirty, seoDraftReady]);
   const nav = useMemo(
     () =>
       Object.entries(items).filter(
@@ -834,6 +1063,7 @@ export default function AdminConsole() {
   );
   async function submitLogin(e: React.FormEvent) {
     e.preventDefault();
+    const resumingExpiredSession = sessionExpired;
     setBusy(true);
     setError("");
     try {
@@ -849,11 +1079,38 @@ export default function AdminConsole() {
         );
       }
       setRole(session.role);
+      setSessionExpired(false);
       notifyAdminSessionChanged();
       setLogin((x) => ({ ...x, password: "" }));
-      setNotice(
-        `Signed in as ${body.role === "seo" ? "SEO editor" : "owner"}.`,
-      );
+      if (resumingExpiredSession && pendingSave.current) {
+        const retry = pendingSave.current;
+        pendingSave.current = null;
+        try {
+          const response = await request(retry.path, retry.method, retry.body);
+          applyAuthoritativeSave(retry.path, response);
+          const refreshed = await load(section);
+          setNotice(
+            refreshed
+              ? `Your saved form was retried after sign-in at ${adminTimestamp()}.`
+              : `Your form was saved after sign-in at ${adminTimestamp()}, but the list could not refresh. Refresh this section to confirm the latest server values.`,
+          );
+        } catch (retryError) {
+          const detail =
+            retryError instanceof Error
+              ? retryError.message
+              : "The save could not be retried.";
+          setError(`Save retry failed at ${adminTimestamp()}.\n${detail}`);
+        }
+      } else if (resumingExpiredSession) {
+        await load(section);
+        setNotice(
+          `Signed in as ${body.role === "seo" ? "SEO editor" : "owner"}.`,
+        );
+      } else {
+        setNotice(
+          `Signed in as ${body.role === "seo" ? "SEO editor" : "owner"}.`,
+        );
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Sign-in failed.");
     } finally {
@@ -923,6 +1180,34 @@ export default function AdminConsole() {
       setBusy(false);
     }
   }
+  function applyAuthoritativeSave(path: string, response: Row) {
+    if (path !== "/seo") return;
+    const item = response.item as Row | undefined;
+    const isSelectedPage =
+      item && (seo.pageId === item.pageId || seo.path === item.path);
+    if (item && isSelectedPage) {
+      setSeo((current) =>
+        current.pageId === item.pageId || current.path === item.path
+          ? {
+              ...current,
+              path: item.path || current.path,
+              title: item.title || "",
+              description: item.description || "",
+              canonicalPath: item.canonicalPath || "",
+              noindex: Boolean(item.noindex),
+              focusPhrase: item.focusPhrase || "",
+              targetKeywords: Array.isArray(item.targetKeywords)
+                ? item.targetKeywords
+                : [],
+              seoNotes: item.seoNotes || "",
+            }
+          : current,
+      );
+      setEditingSeo(String(item._id || item.id || ""));
+      setSeoDraftDirty(false);
+      removeSeoDraft(seo.pageId);
+    }
+  }
   async function signOut() {
     setBusy(true);
     setError("");
@@ -946,19 +1231,40 @@ export default function AdminConsole() {
     method = "POST",
     body?: unknown,
   ): Promise<boolean> {
+    if (saveInFlight.current) return false;
+    saveInFlight.current = true;
     setBusy(true);
     setError("");
     setNotice("");
     try {
-      await request(path, method, body);
-      setNotice("Saved successfully.");
-      await load(section);
+      const response = await request(path, method, body);
+      pendingSave.current = null;
+      applyAuthoritativeSave(path, response);
+      const refreshed = await load(section);
+      setNotice(
+        refreshed
+          ? `Saved at ${adminTimestamp()}.`
+          : `Saved at ${adminTimestamp()}, but the list could not refresh. Refresh this section to confirm the latest server values.`,
+      );
       return true;
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not save this change.");
+      const detail =
+        e instanceof Error ? e.message : "Could not save this change.";
+      if (detail.includes("HTTP status: 401")) {
+        pendingSave.current = {
+          path,
+          method,
+          body:
+            body === undefined
+              ? undefined
+              : JSON.parse(JSON.stringify(body)) as unknown,
+        };
+      }
+      setError(`Save failed at ${adminTimestamp()}.\n${detail}`);
       return false;
     } finally {
       setBusy(false);
+      saveInFlight.current = false;
     }
   }
   async function remove(path: string, what: string) {
@@ -1010,10 +1316,12 @@ export default function AdminConsole() {
             Vistar Cabs · secure workspace
           </p>
           <h1 className="mt-2 text-3xl font-black tracking-tight">
-            Admin sign-in
+            {sessionExpired ? "Sign in again to continue" : "Admin sign-in"}
           </h1>
           <p className="mt-2 text-sm leading-6 text-slate-600">
-            Use your owner or SEO editor account. Access is limited by role.
+            {sessionExpired
+              ? "Your secure session expired. Sign in with the same account to continue; your unsaved form values have been kept."
+              : "Use your owner or SEO editor account. Access is limited by role."}
           </p>
           {process.env.NODE_ENV !== "production" && (
             <div className="mt-4 rounded-xl bg-amber-50 p-3 text-xs leading-5 text-amber-950">
@@ -1235,7 +1543,7 @@ export default function AdminConsole() {
           {error && (
             <p
               role="alert"
-              className="mt-4 rounded-xl bg-rose-50 p-3 text-xs text-rose-800"
+              className="mt-4 whitespace-pre-line rounded-xl bg-rose-50 p-3 text-xs text-rose-800"
             >
               {error}
             </p>
@@ -1246,6 +1554,62 @@ export default function AdminConsole() {
 
   return (
     <main className="min-h-screen bg-[#f2f7fc] text-slate-900">
+      {sessionExpired && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="admin-session-expired-title"
+          className="fixed inset-0 z-[100] grid place-items-center overflow-y-auto bg-slate-950/70 px-4 py-8"
+        >
+          <Card className="w-full max-w-md p-6 sm:p-8">
+            <div className="grid h-12 w-12 place-items-center rounded-2xl bg-blue-50 text-blue-700">
+              <ShieldCheck size={23} />
+            </div>
+            <h2
+              id="admin-session-expired-title"
+              className="mt-5 text-2xl font-black"
+            >
+              Sign in again to continue
+            </h2>
+            <p className="mt-2 text-sm leading-6 text-slate-600">
+              Your secure session expired. Sign in with the same account to
+              continue. Your open form and unsaved values are still here.
+            </p>
+            <form onSubmit={submitLogin} className="mt-5 space-y-4">
+              <Field
+                label="Username"
+                value={login.username}
+                autoComplete="username"
+                onChange={(value) =>
+                  setLogin((old) => ({ ...old, username: value }))
+                }
+                required
+              />
+              <Field
+                label="Password"
+                value={login.password}
+                type="password"
+                autoComplete="current-password"
+                onChange={(value) =>
+                  setLogin((old) => ({ ...old, password: value }))
+                }
+                required
+              />
+              <Button type="submit" disabled={busy}>
+                {busy ? "Signing in…" : "Sign in and continue"}
+              </Button>
+            </form>
+            {error && (
+              <p
+                role="alert"
+                className="mt-4 whitespace-pre-line rounded-xl bg-rose-50 p-3 text-xs text-rose-800"
+              >
+                {error}
+              </p>
+            )}
+          </Card>
+        </div>
+      )}
       <header className="bg-[#071a2f] text-white">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6 lg:px-8">
           <div>
@@ -1325,7 +1689,7 @@ export default function AdminConsole() {
           {error && (
             <p
               role="alert"
-              className="mb-4 rounded-xl bg-rose-50 p-3 text-sm text-rose-800"
+              className="mb-4 whitespace-pre-line rounded-xl bg-rose-50 p-3 text-sm text-rose-800"
             >
               {error}
             </p>
@@ -1381,6 +1745,8 @@ export default function AdminConsole() {
               rows={rows}
               seo={seo}
               setSeo={setSeo}
+              setSeoDirty={setSeoDraftDirty}
+              supportsStablePageIds={supportsStableSeoPageIds}
               editing={editingSeo}
               setEditing={setEditingSeo}
               busy={busy}
@@ -1911,15 +2277,15 @@ function ExistingPageEditor({
                 <optgroup key={group.label} label={group.label}>
                   {group.items
                     .filter(
-                      ([url, label]) =>
+                      (item) =>
                         !query ||
-                        `${url} ${label} ${group.label}`
+                        `${item.path} ${item.label} ${group.label}`
                           .toLowerCase()
                           .includes(query.toLowerCase()),
                     )
-                    .map(([url, label]) => (
-                      <option key={url} value={url}>
-                        {label} · {url}
+                    .map((item) => (
+                      <option key={item.path} value={item.path}>
+                        {item.label} · {item.path}
                       </option>
                     ))}
                 </optgroup>
@@ -2554,7 +2920,7 @@ function PageStudio({
       heroImageId: row.heroImageId || "",
       heroImageAlt: row.heroImageAlt || "",
       canonicalPath: row.canonicalPath || "",
-      noindex: row.noindex ?? true,
+      noindex: row.noindex ?? false,
       status: row.status,
       publishAt: row.publishAt ? indiaDate(row.publishAt) : "",
     });
@@ -3262,7 +3628,7 @@ function Pages({
       heroImageId: row.heroImageId || "",
       heroImageAlt: row.heroImageAlt || "",
       canonicalPath: row.canonicalPath || "",
-      noindex: row.noindex ?? true,
+      noindex: row.noindex ?? false,
       status: row.status,
       publishAt: row.publishAt ? indiaDate(row.publishAt) : "",
     });
@@ -3641,6 +4007,8 @@ function Seo({
   rows,
   seo,
   setSeo,
+  setSeoDirty,
+  supportsStablePageIds,
   editing,
   setEditing,
   busy,
@@ -3650,6 +4018,8 @@ function Seo({
   rows: Row[];
   seo: typeof initialSeo;
   setSeo: (v: typeof initialSeo) => void;
+  setSeoDirty: (value: boolean) => void;
+  supportsStablePageIds: boolean;
   editing: string;
   setEditing: (id: string) => void;
   busy: boolean;
@@ -3678,9 +4048,17 @@ function Seo({
                 type="button"
                 className="min-w-0 flex-1 text-left"
                 onClick={() => {
-                  const existing = rows.find((row) => row.path === item.path);
+                  const existing = rows.find(
+                    (row) =>
+                      row.pageId === item.pageId || row.path === item.path,
+                  );
+                  const draft = readSeoDrafts()[item.pageId];
+                  const restoredDraft =
+                    draft?.path === item.path ? draft : undefined;
                   setSeo({
                     ...initialSeo,
+                    pageId: item.pageId,
+                    pageName: item.label,
                     path: item.path,
                     ...(existing
                       ? {
@@ -3693,7 +4071,9 @@ function Seo({
                           seoNotes: existing.seoNotes || "",
                         }
                       : {}),
+                    ...(restoredDraft || {}),
                   });
+                  setSeoDirty(Boolean(restoredDraft));
                   setEditing(existing?._id || "");
                   document
                     .getElementById("seo-editor-form")
@@ -3833,32 +4213,55 @@ function Seo({
           id="seo-editor-form"
           onSubmit={(e) => {
             e.preventDefault();
-            void save("/seo", "PUT", seo).then((ok) => {
-              if (ok) {
-                setSeo(initialSeo);
-                setEditing("");
-              }
+            void save("/seo", "PUT", {
+              ...(supportsStablePageIds ? { pageId: seo.pageId } : {}),
+              path: seo.path,
+              title: seo.title,
+              description: seo.description,
+              canonicalPath: seo.canonicalPath,
+              noindex: seo.noindex,
+              focusPhrase: seo.focusPhrase,
+              targetKeywords: seo.targetKeywords,
+              seoNotes: seo.seoNotes,
             });
           }}
           className="mt-4 grid gap-3 sm:grid-cols-2"
         >
           <Field
-            label="Existing page URL path"
+            label="Selected page"
+            value={seo.pageName}
+            onChange={() => undefined}
+            readOnly
+            required
+          />
+          <Field
+            label="Selected page ID"
+            value={seo.pageId}
+            onChange={() => undefined}
+            readOnly
+            required
+          />
+          <Field
+            label="Existing page URL path (from page directory)"
             value={seo.path}
-            onChange={(v) => setSeo({ ...seo, path: v.toLowerCase() })}
+            onChange={() => undefined}
+            readOnly
             placeholder="/cities/nashik"
             required
           />
           <Field
             label="Focus phrase (editorial aid)"
             value={seo.focusPhrase}
-            onChange={(v) => setSeo({ ...seo, focusPhrase: v })}
+            onChange={(v) => {
+              setSeo({ ...seo, focusPhrase: v });
+              setSeoDirty(true);
+            }}
             maxLength={100}
           />
           <Field
             label="Related keywords (comma separated)"
             value={seo.targetKeywords.join(", ")}
-            onChange={(v) =>
+            onChange={(v) => {
               setSeo({
                 ...seo,
                 targetKeywords: v
@@ -3866,37 +4269,59 @@ function Seo({
                   .map((word) => word.trim())
                   .filter(Boolean)
                   .slice(0, 12),
-              })
-            }
+              });
+              setSeoDirty(true);
+            }}
             placeholder="Nashik local cab, Nashik airport taxi"
           />
           <Field
             label="Search title"
             value={seo.title}
-            onChange={(v) => setSeo({ ...seo, title: v })}
+            onChange={(v) => {
+              setSeo({ ...seo, title: v });
+              setSeoDirty(true);
+            }}
             required
-            maxLength={70}
+            maxLength={200}
           />
           <Field
             label="Canonical path"
             value={seo.canonicalPath}
-            onChange={(v) => setSeo({ ...seo, canonicalPath: v })}
+            onChange={(v) => {
+              setSeo({ ...seo, canonicalPath: v });
+              setSeoDirty(true);
+            }}
             placeholder="Leave blank to use the page path"
+            maxLength={320}
           />
+          <p className="-mt-2 text-[10px] text-slate-500 sm:col-span-2">
+            Search title: {seo.title.length} characters; around 60–70 is a
+            guide. Longer reasonable titles are allowed.
+          </p>
           <div className="sm:col-span-2">
             <TextField
               label="Search description (meta description shown to search engines)"
               value={seo.description}
-              onChange={(v) => setSeo({ ...seo, description: v })}
+              onChange={(v) => {
+                setSeo({ ...seo, description: v });
+                setSeoDirty(true);
+              }}
               rows={3}
               required
+              maxLength={1000}
             />
+            <p className="mt-1 text-[10px] text-slate-500">
+              {seo.description.length} characters; around 150–160 is a guide.
+            </p>
           </div>
           <div className="sm:col-span-2 rounded-xl border border-indigo-100 bg-indigo-50 p-3">
             <TextField
               label="Page-specific SEO notes (private to admin; not shown on website)"
               value={seo.seoNotes}
-              onChange={(v) => setSeo({ ...seo, seoNotes: v })}
+              onChange={(v) => {
+                setSeo({ ...seo, seoNotes: v });
+                setSeoDirty(true);
+              }}
               rows={3}
             />
             <p className="mt-1 text-[11px] leading-4 text-slate-600">
@@ -3909,10 +4334,18 @@ function Seo({
             <input
               type="checkbox"
               checked={seo.noindex}
-              onChange={(e) => setSeo({ ...seo, noindex: e.target.checked })}
+              onChange={(e) => {
+                setSeo({ ...seo, noindex: e.target.checked });
+                setSeoDirty(true);
+              }}
             />{" "}
             Mark noindex (hide from search engines)
           </label>
+          <p className="text-[10px] leading-4 text-slate-500">
+            Checked means noindex is saved for this page. Unchecked means it is
+            eligible for indexing. The selected page’s saved setting is loaded
+            above.
+          </p>
           <div>
             <Button type="submit" disabled={busy}>
               {editing ? "Update SEO settings" : "Save SEO settings"}
@@ -3921,6 +4354,8 @@ function Seo({
               <Button
                 secondary
                 onClick={() => {
+                  removeSeoDraft(seo.pageId);
+                  setSeoDirty(false);
                   setSeo(initialSeo);
                   setEditing("");
                 }}
@@ -3953,7 +4388,14 @@ function Seo({
                 <Button
                   secondary
                   onClick={() => {
+                    const page = pageCatalog.find(
+                      (item) => item.path === row.path,
+                    );
+                    const pageId = page?.pageId || row.pageId || "";
+                    const draft = readSeoDrafts()[pageId];
                     setSeo({
+                      pageId,
+                      pageName: page?.label || row.path,
                       path: row.path,
                       title: row.title,
                       description: row.description,
@@ -3962,7 +4404,9 @@ function Seo({
                       focusPhrase: row.focusPhrase || "",
                       targetKeywords: row.targetKeywords || [],
                       seoNotes: row.seoNotes || "",
+                      ...(draft?.path === row.path ? draft : {}),
                     });
+                    setSeoDirty(Boolean(draft?.path === row.path));
                     setEditing(row._id);
                     window.scrollTo({ top: 0, behavior: "smooth" });
                   }}
@@ -3987,7 +4431,9 @@ function Seo({
   );
 }
 const initialSeo = {
-  path: "/",
+  pageId: "",
+  pageName: "",
+  path: "",
   title: "",
   description: "",
   canonicalPath: "",

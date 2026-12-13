@@ -77,19 +77,26 @@ export async function metadataWithSeoOverride(
 ): Promise<Metadata> {
   const override = await getSeoOverride(path);
   if (!override) return fallback;
-  const canonical = override.canonicalPath || path;
+  const title = override.title?.trim() || fallback.title || undefined;
+  const description =
+    override.description?.trim() || fallback.description || undefined;
+  const openGraphTitle =
+    override.title?.trim() || fallback.openGraph?.title || undefined;
+  const openGraphDescription =
+    override.description?.trim() || fallback.openGraph?.description || description;
+  const canonical = override.canonicalPath?.trim() || path;
   return {
     ...fallback,
-    title: override.title,
-    description: override.description,
+    title,
+    description,
     alternates: { ...fallback.alternates, canonical },
     robots: override.noindex
       ? { index: false, follow: true }
       : { index: true, follow: true },
     openGraph: {
       ...fallback.openGraph,
-      title: override.title,
-      description: override.description,
+      title: openGraphTitle,
+      description: openGraphDescription,
     },
   };
 }
