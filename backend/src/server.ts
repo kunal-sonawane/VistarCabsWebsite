@@ -40,12 +40,28 @@ function canonicalOrigin(value: string) {
 app.disable("x-powered-by");
 app.use(helmet());
 app.use((req, res, next) => {
+  // Capture the full path before Express trims the mount point while a router
+  // is handling the request. `req.path` can be only `/session` or `/media`
+  // later in response listeners, which would make API diagnostics miss the
+  // `/api/admin/` prefix.
+  const requestPath = req.originalUrl.split("?")[0] || "/";
+  const isAdminApi =
+    requestPath === "/api/admin" || requestPath.startsWith("/api/admin/");
   const suppliedId = req.get("x-request-id") || "";
   const requestId = /^[a-zA-Z0-9-]{8,80}$/.test(suppliedId)
     ? suppliedId
     : randomUUID();
   res.locals.requestId = requestId;
+  res.locals.requestPath = requestPath;
   res.setHeader("X-Request-ID", requestId);
+
+  if (isAdminApi) {
+    // Log request arrival separately from completion so a missing response
+    // line can be distinguished from a request that never reached this app.
+    console.info(
+      `[api-admin-request] id=${requestId} method=${req.method} path=${requestPath}`,
+    );
+  }
 
   const sendJson = res.json.bind(res);
   res.json = ((body: unknown) => {
@@ -91,16 +107,16 @@ app.use((req, res, next) => {
   res.on("finish", () => {
     const contentType = String(res.getHeader("Content-Type") || "");
     const contentLength = res.getHeader("Content-Length");
-    if (req.path.startsWith("/api/admin/")) {
+    if (isAdminApi) {
       // Correlate browser-side empty-response reports with the API's actual
       // response before Hostinger or another proxy forwards it. Log metadata
       // only: never log cookies, query values, or response/request bodies.
       console.info(
-        `[api-admin-response] id=${requestId} method=${req.method} path=${req.path} status=${res.statusCode} contentType=${contentType || "none"} contentLength=${contentLength === undefined ? "unset" : String(contentLength)}`,
+        `[api-admin-response] id=${requestId} method=${req.method} path=${requestPath} status=${res.statusCode} contentType=${contentType || "none"} contentLength=${contentLength === undefined ? "unset" : String(contentLength)}`,
       );
     }
     if (
-      req.path.startsWith("/api/") &&
+      requestPath.startsWith("/api/") &&
       req.method !== "HEAD" &&
       res.statusCode >= 200 &&
       res.statusCode < 300 &&
@@ -113,7 +129,7 @@ app.use((req, res, next) => {
       // metadata log helps distinguish an API response bug from an edge proxy
       // dropping a valid response body.
       console.error(
-        `[api-empty-json] id=${requestId} method=${req.method} path=${req.path} status=${res.statusCode}`,
+        `[api-empty-json] id=${requestId} method=${req.method} path=${requestPath} status=${res.statusCode}`,
       );
     }
     if (res.statusCode >= 400) {
@@ -130,7 +146,7 @@ app.use((req, res, next) => {
       // Log only request metadata. Do not log headers, cookies, query values,
       // or the submitted form body.
       console.warn(
-        `[api-error] id=${requestId} method=${req.method} path=${req.path} status=${res.statusCode} code=${code}${fields}`,
+        `[api-error] id=${requestId} method=${req.method} path=${requestPath} status=${res.statusCode} code=${code}${fields}`,
       );
     }
   });
