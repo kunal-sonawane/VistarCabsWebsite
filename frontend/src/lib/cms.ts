@@ -7,8 +7,6 @@ export type SeoRecord = {
   description: string;
   canonicalPath?: string;
   noindex?: boolean;
-  focusPhrase?: string;
-  targetKeywords?: string[];
 };
 export type CmsSection = {
   heading: string;

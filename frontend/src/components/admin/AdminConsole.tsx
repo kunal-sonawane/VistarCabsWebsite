@@ -872,10 +872,16 @@ export default function AdminConsole() {
           : "an empty body";
         const contentType =
           response.headers.get("content-type") || "unknown content type";
-        const responseRequestId =
+        const serverRequestId =
           response.headers.get("X-Request-ID") || requestId;
+        const requestIdLabel = response.headers.get("X-Request-ID")
+          ? `Server request ID: ${serverRequestId}`
+          : `Client correlation ID: ${serverRequestId} (the server did not return X-Request-ID)`;
+        const responseServer = response.headers.get("Server") || "not provided";
+        const responseLength =
+          response.headers.get("Content-Length") || "not provided";
         throw new Error(
-          `Admin request ${path} received HTTP ${response.status} (${contentType}) from ${response.url || api + path} with ${reason}. Request ID: ${responseRequestId}. Check the API response and hosting proxy logs for this request ID.`,
+          `Admin request ${path} received HTTP ${response.status} (${contentType}) from ${response.url || api + path} with ${reason}. ${requestIdLabel}. Response headers: server=${responseServer}; content-length=${responseLength}. Compare this ID and response length with the Hostinger API log.`,
         );
       }
       return resultObject as Record<string, any>;

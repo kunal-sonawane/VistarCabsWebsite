@@ -27,7 +27,7 @@ You need Node.js 20 or later and npm, plus a reachable MongoDB database. Open tw
 
 ### 1. Configure the API
 
-Copy `backend/.env.example` to `backend/.env`. Put your private MongoDB connection string and unique admin credentials in `backend/.env`. Do not share or include this file in a ZIP.
+Copy `backend/.env.example` to `backend/.env`. Replace the `CHANGE_ME` values and use a MongoDB user restricted to a separate local test database, such as `vistar_cabs_local_test`. The backend needs `MONGODB_URI` to connect; keep the real URI only in the private `.env` file. Git ignores `backend/.env`; never share it or include it in a ZIP.
 
 ```bash
 cd backend
@@ -51,7 +51,7 @@ Open `http://localhost:3000`. To check on a phone connected to the same Wi-Fi, s
 
 ## Environment files
 
-- `backend/.env.example` lists API, MongoDB, admin and password-recovery settings. Copy it to `backend/.env` and fill in your own private values. Localhost development can show test recovery codes only when `ADMIN_RECOVERY_LOCAL_CODES=true` and it is connected to a separate database named with `dev`, `development`, `test` or `local`. Production password recovery always requires SMTP and Twilio credentials to deliver the two codes.
+- `backend/.env.example` is a placeholder template; it contains no real connection string or passwords. Copy it to `backend/.env` and fill in private values. If an Atlas database password is rotated, update `MONGODB_URI` in both the local `.env` and Hostinger's private API environment, then restart the backend. Localhost development can show test recovery codes only when `ADMIN_RECOVERY_LOCAL_CODES=true` and it is connected to a separate database named with `dev`, `development`, `test` or `local`. Production password recovery always requires SMTP and Twilio credentials to deliver the two codes.
 - `frontend/.env.example` lists public website settings such as the website address and contact links. Copy it to `frontend/.env.local` when you need to change them.
 - Never put MongoDB credentials or admin passwords in the frontend environment.
 - For a split frontend/API deployment, set `NEXT_PUBLIC_API_URL` in the frontend build environment to the API origin (for example, `https://api.example.com`, without `/api`) and set the API's `FRONTEND_ORIGIN` to the deployed website origin. Production browser requests use the Next.js `/api` rewrite so admin session cookies stay first-party. Redeploy the frontend after changing `NEXT_PUBLIC_API_URL`.

@@ -91,6 +91,14 @@ app.use((req, res, next) => {
   res.on("finish", () => {
     const contentType = String(res.getHeader("Content-Type") || "");
     const contentLength = res.getHeader("Content-Length");
+    if (req.path.startsWith("/api/admin/")) {
+      // Correlate browser-side empty-response reports with the API's actual
+      // response before Hostinger or another proxy forwards it. Log metadata
+      // only: never log cookies, query values, or response/request bodies.
+      console.info(
+        `[api-admin-response] id=${requestId} method=${req.method} path=${req.path} status=${res.statusCode} contentType=${contentType || "none"} contentLength=${contentLength === undefined ? "unset" : String(contentLength)}`,
+      );
+    }
     if (
       req.path.startsWith("/api/") &&
       req.method !== "HEAD" &&

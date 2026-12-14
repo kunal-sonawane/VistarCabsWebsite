@@ -1,71 +1,64 @@
-# SEO editor guide
+# SEO workspace: quick guide
 
-The SEO editor account is for managing approved website content and search metadata. Sign in at `/vistar-console` with the SEO username and password configured in `backend/.env` as `SEO_ADMIN_USERNAME` and `SEO_ADMIN_PASSWORD`. Ask the owner to create or provide the account securely. Do not share credentials in the project ZIP.
+Use the **SEO workspace** to set search information for an existing website page. It changes the page's search title, description, canonical URL, and search visibility. It does not change the visible page heading or page text.
 
-## Find and edit an existing page
+## Before you start
 
-1. Sign in and open **Website content**.
-2. Search by page name, city, airport or route. Use the page-type and status filters to narrow the list.
-3. Choose **Edit content** for an existing built-in route or **Edit page** for a CMS page. Use **View** to open the public URL.
-4. Check the page name and URL before editing. Existing built-in URLs and saved CMS slugs are fixed in this editor.
-5. Update the supported title, introduction, sections, FAQs, image and alt text. Keep facts accurate and relevant to that specific page.
-6. Preview, save as draft, schedule, or publish. After publishing, open the live page on desktop and mobile.
+- For local practice, use a test database. The local backend must not point to the live `vistar_cabs` database.
+- SEO settings save immediately to the database used by the website you are editing. This form has no draft, schedule, or publish button.
+- If you are editing the live website, check your changes carefully before saving.
 
-## Draft, publish, archive and restore
+## Step 1: choose the page
 
-- **Draft:** save work for later review without making the changes public.
-- **Preview:** inspect the editable content before saving or publishing. A content preview may not show the full live page layout.
-- **Schedule:** set a future publishing time when the editor offers this option.
-- **Publish:** make approved content visible on the website.
-- **Archive:** remove a CMS page from public output or archive a content override. A built-in route remains available with its original coded template.
-- **Revision history:** restore a prior saved version if a published change needs to be reversed.
+1. Sign in at `/vistar-console` and open **SEO workspace**.
+2. Find the page in **SEO workbench: existing website URLs**.
+3. Select **Choose for SEO edit** on that page. Use the arrow button to open the public page in another tab and read it first.
+4. Check **Selected page**, **Selected page ID**, and **Existing page URL path** before typing. The page ID and URL are loaded automatically. The URL cannot be changed here.
 
-## Create a page
+## Step 2: enter page information
 
-Use **Create a page** in the page-management area. Choose a clear slug and write a unique page title, heading, introduction, sections and FAQs. Add a distinct meta title and description. Keep a new page in draft or noindex while it is being reviewed. Once a CMS slug is saved, it cannot be renamed here. Do not create duplicate or very thin pages for minor keyword variations.
+### Worked example: Nashik city guide
 
-## SEO settings
+Choose **Nashik city guide**. The form should load page ID `city:nashik` and URL `/cities/nashik` automatically. The sample below is a starting point; make sure every claim matches the page and is approved before using it on the live website.
 
-1. Open **SEO workspace** and choose a page from the existing-page directory. Check its name, stable page ID and fixed route; the Home page route is `/`. Use the external-link arrow to open that public route. The route cannot be edited in this workspace.
-2. Enter a distinct search title and description for the selected page. Around 60–70 title characters and 150–160 description characters are useful editorial guides, not ranking scores or guaranteed snippet lengths. Focus phrase, related keywords and page-specific notes are private planning aids; they are not public text or ranking switches.
-3. Leave **Canonical path** blank to use the selected page route, or enter a relative route path or HTTPS URL on the approved Vistar Cabs domain.
-4. Check **Mark noindex** only when the page should be excluded from search. Checked saves `noindex: true`; unchecked saves `noindex: false`. The selected page's saved setting is loaded when you choose it. New content pages default to indexable; existing saved values are not changed in bulk.
-5. Select **Save SEO settings**. A successful save shows a timestamp and updates the record under **Saved SEO overrides**. If no record exists yet, the form starts blank and the page keeps its existing fallback metadata until you save an override. A rejected save keeps the form values and shows field errors, HTTP status, error code and request ID.
+1. **Focus phrase:** `Nashik city guide`
+2. **Related keywords:** `Nashik attractions, Nashik travel guide, Nashik local cab`
+3. **Search title:** `Nashik City Guide: Places to Visit and Travel Tips | Vistar Cabs`
+4. **Canonical path:** leave blank to use `/cities/nashik`. Only enter another URL when an owner or developer has confirmed it is the correct canonical page.
+5. **Search description:** `Explore Nashik attractions and local travel ideas. Find visitor information for the city and nearby places, then contact Vistar Cabs to plan your cab journey.`
+6. **Page-specific SEO notes:** `Check attraction details, confirm visitor advice, and add links to relevant Nashik pages.`
+7. **Mark noindex:** leave unchecked for a page that should be eligible for search. Check it only when the page is intentionally excluded from search.
 
-Search title, description, canonical and noindex affect the public page's HTML metadata. They do not change the visible headline, introduction, sections or FAQs; use **Website content** for those edits. Private SEO notes and keyword-planning fields are not sent to the public page. Open the same URL after saving and inspect the page title, description, canonical link and robots value. A saved SEO change applies to the website environment whose database you edited; Google may take time to revisit the page.
+Search titles around 60-70 characters and descriptions around 150-160 characters are useful guides. They are not guaranteed search-result lengths. The character counters help you review the text; write naturally and do not repeat keywords just to fill space.
 
-SEO settings use the existing `PUT /api/admin/seo` endpoint and are stored by stable page ID as well as the route path for public lookup. The public page reads the saved title, description, canonical and robots setting when it renders. Private SEO notes are limited to the authenticated admin API and are not returned by the public SEO endpoint.
+## Step 3: save and check the public page
 
-If the admin session expires while saving, a sign-in prompt appears over the open workspace. Your form remains open, and the submitted save is retried once after you sign in successfully. An unsaved SEO draft is also kept in the current browser tab and restored after a refresh. Empty successful admin GET responses are retried once; if the response is still empty, the error includes a request ID for tracing. Share that ID, the page path and timestamp with the developer. Do not share passwords, cookies, tokens, customer data or raw request payloads. Metadata does not guarantee indexing, rankings or traffic. Do not change indexing settings in bulk without owner approval.
+1. Select **Save SEO settings** once.
+2. Wait for the success message and timestamp. Check that the page appears under **Saved SEO overrides** with the correct route and title.
+3. Open that same page using its arrow button, then refresh it.
+4. Check the browser tab title. To check the full page metadata, press **Ctrl+U** and find `description`, `canonical`, and `robots`.
+5. Confirm the title and description match your saved values, the canonical points to the intended page, and `noindex` appears only when you checked **Mark noindex**.
 
-## Test the SEO workspace locally
+The public page should show the SEO values for the selected page only. Search-engine results may take time to change after the website HTML is correct.
 
-Use a dedicated local or test database before testing saves. The backend must not point at the production `vistar_cabs` database for a local demo; SEO saves write to the database. Keep production credentials private and do not paste them into Git or chat.
+## Remember these points
 
-1. Configure `backend/.env` to use the isolated test database and local admin credentials.
-2. In one Git Bash terminal, change to `backend` and run `npm run dev`. In a second terminal, change to `frontend` and run `npm run dev`.
-3. Confirm `http://localhost:5000/api/health` reports `"ok":true` and `"storage":"mongodb"`. Then open `http://localhost:3000/vistar-console` and sign in with the local SEO editor account.
-4. Open **SEO workspace**, choose **Home page**, and confirm the form shows page ID `home` and route `/`. Add clearly labelled test metadata and save. Confirm the success notice and the corresponding row under **Saved SEO overrides**.
-5. Open the public Home page in another tab. Check the document title and inspect the page source or browser developer tools for the meta description, canonical link and robots metadata. Search metadata changes the document head; visible headings and body text are edited separately under **Website content**.
-6. In the isolated test database only, toggle **Mark noindex**, save, and verify the robots metadata includes `noindex`. Uncheck it and save again to restore indexable metadata. Do not use a production page for this indexing test.
-7. Try a deliberately invalid title or description and confirm the field error appears without clearing the form. If an empty-body error repeats, note the request ID, path and timestamp and compare it with the backend log.
+- Check the selected page ID and route before saving. They are loaded automatically; the SEO workspace does not change page URLs.
+- A blank canonical uses the selected route. Only enter a different approved Vistar Cabs URL when there is a clear reason.
+- Focus phrases and related keywords help editorial planning; they do not create pages or guarantee rankings. SEO notes are private to the admin.
+- Noindex affects search engines, not people visiting the page directly. Use it only when the page should not appear in search.
 
-The browser checks in `frontend/tests/e2e/admin-session.spec.ts` use mock API responses to verify session recovery, SEO field retention, the page registry, saved noindex loading and the one-time retry for an empty GET. Those checks do not write to MongoDB; the local database steps above verify real save-and-render behavior.
+## Which section should I use?
 
-## Images, feedback and campaigns
+- **Website content:** edit visible headings, introductions, sections, FAQs, and images. Existing page URLs stay fixed here. Preview, then save as draft, schedule, or publish where offered.
+- **SEO workspace:** edit search metadata for an existing URL. Saving applies immediately; there is no separate publish step.
+- **Blog posts:** create an article with a unique URL, summary, search title, description, cover image, alt text, and article text. Save as draft or publish; blogs do not have a schedule option.
+- **Photo library:** upload an approved JPG, PNG, or WebP image up to 4 MB and write accurate alt text. The upload is saved immediately; use its image ID in content.
+- **Customer feedback:** publish only a real quote and display name approved by the customer. Never invent a review or rating.
+- **Promotional banners:** create an on-site offer. Draft, paused, and archived banners stay hidden; an active banner appears only within its dates. This section does not manage paid ads.
 
-- Upload only approved, optimized images. Add descriptive alt text that explains the image in context.
-- Publish customer feedback only when the quote and display name are genuine and the customer has approved public use. Never create sample reviews or ratings.
-- On-site campaign banners need accurate copy, destination link and active dates. This tool does not launch Google or social-media ad campaigns.
+## If an error appears
 
-## Editorial checklist
+Read the red message and correct the named field. The form should keep your values after a failed save. If it still fails, note the section, HTTP status, request ID, and time. Do not share passwords, cookies, access tokens, or customer data.
 
-- The content answers a real visitor question and is specific to the page.
-- Names, places, travel facts, dates, contact details and service claims are checked with the owner or a reliable source.
-- Page title, description, heading and canonical path are appropriate and not copied from another page.
-- Images have permission for use and accurate alt text; internal links open the intended page.
-- The page was previewed, saved with the intended status, and checked after publishing on phone and desktop.
-
-## Access limits
-
-The SEO role manages supported page content, SEO metadata, media, approved feedback and public site settings. It cannot change arbitrary code or CSS, redesign templates, change existing URLs, set redirects, alter server or database configuration, deploy the website, manage customer enquiries or access external advertising accounts. Ask the owner or developer when a change needs those permissions.
+For local testing, confirm `http://localhost:5000/api/health` reports the test database before saving. A saved admin record is stored in that database; it is not uploaded to GitHub. GitHub is used for code changes.

@@ -150,7 +150,7 @@ router.get("/seo", async (req, res, next) => {
       return;
     }
     const row = await SeoOverride.findOne({ path })
-        .select("path title description canonicalPath noindex focusPhrase targetKeywords")
+      .select("path title description canonicalPath noindex")
       .lean();
     res.setHeader("Cache-Control", "no-store, max-age=0");
     res.json({ ok: true, item: row || null });
