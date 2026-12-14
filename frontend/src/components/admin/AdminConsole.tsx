@@ -329,6 +329,16 @@ const emptyBlog: BlogDraft = {
   body: "",
   status: "draft",
 };
+
+function normalizeBlogSlug(value: string) {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-+/, "")
+    .slice(0, 120);
+}
+
 const items: Record<
   Section,
   { label: string; icon: any; owner?: boolean; seo?: boolean }
@@ -2393,6 +2403,13 @@ function ExistingPageEditor({
               Publishing in Replace mode hides the page template below the
               navigation and shows your new content. Delete this revision or
               save it as a draft to restore the original template.
+            </p>
+          )}
+          {draft.mode === "append" && (
+            <p className="rounded-xl border border-blue-100 bg-blue-50 p-3 text-xs leading-5 text-blue-950">
+              Add sections mode keeps the page’s existing headline and
+              introduction. Use the section and FAQ fields below. The eyebrow,
+              main heading and introduction fields appear only in Replace mode.
             </p>
           )}
           <div className="grid gap-3 sm:grid-cols-2">
@@ -4539,6 +4556,7 @@ function BlogsManager({
             event.preventDefault();
             const payload = {
               ...blog,
+              slug: normalizeBlogSlug(blog.slug).replace(/-+$/, ""),
               publishedLabel: "Vistar Cabs · travel guide",
               sections: [{ heading: blog.title, paragraphs }],
               faqs: [],
@@ -4561,11 +4579,12 @@ function BlogsManager({
             onChange={(v) =>
               setBlog({
                 ...blog,
-                slug: v.toLowerCase().replace(/[^a-z0-9-]/g, "-"),
+                slug: normalizeBlogSlug(v),
               })
             }
             placeholder="nashik-travel-guide"
             required
+            maxLength={120}
             disabled={Boolean(editing)}
           />
           <SelectField

@@ -116,6 +116,8 @@ Use images Vistar Cabs owns or has permission to use. Never upload private custo
 
 For a built-in page, **Add sections to current page** keeps the coded page and adds your saved content. **Replace main page body** replaces the main body content with the H1, introduction, sections and FAQs you enter. This can significantly change what visitors see, so preview and ask the owner to review before publishing.
 
+In **Add sections to current page** mode, the built-in editor provides a content label, revision status, optional India-date schedule, section headings and text, optional image/link fields, and FAQs. It keeps the existing page headline and introduction. **Eyebrow**, **Main heading (H1)**, **Introduction**, and hero-image fields appear only after selecting **Replace main page body**. Do not switch to Replace mode just to add a section.
+
 The admin's preview shows the editable content, not the full live page design. After publishing, use **Open live page** and check mobile and desktop. Archiving a built-in page edit removes its content override and returns the page to its coded template; it does not delete the URL.
 
 ### Create a CMS page

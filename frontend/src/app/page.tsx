@@ -12,6 +12,7 @@ import Header from "@/components/Header";
 import InquiryForm from "@/components/InquiryForm";
 import SiteFooter from "@/components/SiteFooter";
 import FeedbackSlider from "@/components/FeedbackSlider";
+import CampaignSpotlight from "@/components/CampaignSpotlight";
 import {
   CorporateHomeSection,
   KumbhHomeSection,
@@ -110,7 +111,13 @@ const featuredGuides = [
 
 export default async function Home() {
   const replacement = await getManagedPageReplacement("/");
-  if (replacement) return <ManagedPageReplacement page={replacement} />;
+  if (replacement)
+    return (
+      <>
+        <ManagedPageReplacement page={replacement} />
+        <CampaignSpotlight />
+      </>
+    );
   return (
     <main className="overflow-hidden bg-white">
       <section className="booking-hero relative overflow-hidden text-white">
@@ -162,6 +169,7 @@ export default async function Home() {
         </div>
       </section>
 
+      <CampaignSpotlight />
       <KumbhHomeSection />
 
       <section id="services" className="bg-[#f4f7fb] py-14 sm:py-20">

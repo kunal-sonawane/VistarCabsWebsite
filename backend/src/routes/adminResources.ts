@@ -189,7 +189,15 @@ const reviewSchema = z
   })
   .strict();
 const blogSchema = z.object({
-  slug: z.string().trim().toLowerCase().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(120),
+  slug: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(
+      /^[a-z0-9]+(?:-[a-z0-9]+)*$/,
+      "Use letters and numbers separated by single hyphens; do not start or end with a hyphen.",
+    )
+    .max(120),
   title: z.string().trim().min(5).max(140),
   summary: z.string().trim().min(30).max(500),
   metaTitle: z.string().trim().min(3).max(70),
