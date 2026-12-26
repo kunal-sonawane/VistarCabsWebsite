@@ -66,6 +66,7 @@ type SeoDraftSnapshot = {
   noindex: boolean;
   focusPhrase: string;
   targetKeywords: string[];
+  targetKeywordsInput?: string;
   seoNotes: string;
 };
 function readSeoDrafts(): Record<string, SeoDraftSnapshot> {
@@ -171,6 +172,31 @@ function adminTimestamp() {
   });
 }
 type Row = any;
+function formatSeoKeywordInput(value: unknown): string {
+  if (typeof value === "string") return value;
+  return Array.isArray(value)
+    ? value
+        .filter((item): item is string => typeof item === "string")
+        .join(", ")
+    : "";
+}
+function parseSeoKeywords(value: string): string[] {
+  return Array.from(
+    new Set(value.split(",").map((item) => item.trim()).filter(Boolean)),
+  ).slice(0, 12);
+}
+function buildSeoRoutePreview(path: string, focusPhrase: string): string {
+  if (!path || path === "/") return "/";
+  const prefix = focusPhrase
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 100)
+    .replace(/-+$/g, "");
+  return prefix ? "/" + prefix + path : path;
+}
 type CmsSection = {
   heading: string;
   body: string;
@@ -1068,6 +1094,10 @@ export default function AdminConsole() {
                   (keyword): keyword is string => typeof keyword === "string",
                 )
               : [],
+            targetKeywordsInput:
+              typeof draft.targetKeywordsInput === "string"
+                ? draft.targetKeywordsInput
+                : formatSeoKeywordInput(draft.targetKeywords),
           });
           setSeoDraftDirty(true);
           setNotice("An unsaved SEO draft was restored from this browser tab.");
@@ -1092,7 +1122,8 @@ export default function AdminConsole() {
           canonicalPath: seo.canonicalPath,
           noindex: seo.noindex,
           focusPhrase: seo.focusPhrase,
-          targetKeywords: seo.targetKeywords,
+          targetKeywords: parseSeoKeywords(seo.targetKeywordsInput || ""),
+          targetKeywordsInput: seo.targetKeywordsInput || "",
           seoNotes: seo.seoNotes,
       };
       window.sessionStorage.setItem(SEO_DRAFT_KEY, JSON.stringify(drafts));
@@ -1247,6 +1278,7 @@ export default function AdminConsole() {
               targetKeywords: Array.isArray(item.targetKeywords)
                 ? item.targetKeywords
                 : [],
+              targetKeywordsInput: formatSeoKeywordInput(item.targetKeywords),
               seoNotes: item.seoNotes || "",
             }
           : current,
@@ -4090,8 +4122,8 @@ function Seo({
         <p className="mt-1 text-xs leading-5 text-slate-600">
           Pick a live page from the directory, set its search title and
           description, record the keyword plan, and open the public page to
-          review it. Keywords here are a planning aid; they are not a hidden
-          ranking switch.
+          review it. Focus phrase adds a URL prefix; related keywords remain
+          editorial planning aids.
         </p>
         <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {pageCatalog.map((item) => (
@@ -4123,6 +4155,9 @@ function Seo({
                           noindex: Boolean(existing.noindex),
                           focusPhrase: existing.focusPhrase || "",
                           targetKeywords: existing.targetKeywords || [],
+                          targetKeywordsInput: formatSeoKeywordInput(
+                            existing.targetKeywords,
+                          ),
                           seoNotes: existing.seoNotes || "",
                         }
                       : {}),
@@ -4183,10 +4218,11 @@ function Seo({
                 whenever you choose the page.
               </p>
               <p>
-                <b>3. Keep private planning notes private.</b> Focus phrase,
-                related keywords and page-specific notes help the editors plan.
-                They are not displayed on the website and are not a ranking
-                switch.
+                <b>3. Set the page URL.</b> Focus phrase becomes a hyphenated
+                prefix before the existing page path. The preview updates as
+                you type; save SEO settings to publish it. The old URL redirects
+                to the new one. Related keywords and notes stay private and do
+                not change the URL.
               </p>
               <p>
                 <b>4. Edit what visitors read.</b> For the visible headline,
@@ -4294,7 +4330,7 @@ function Seo({
               canonicalPath: seo.canonicalPath,
               noindex: seo.noindex,
               focusPhrase: seo.focusPhrase,
-              targetKeywords: seo.targetKeywords,
+              targetKeywords: parseSeoKeywords(seo.targetKeywordsInput || ""),
               seoNotes: seo.seoNotes,
             });
           }}
@@ -4315,7 +4351,7 @@ function Seo({
             required
           />
           <Field
-            label="Existing page URL path (from page directory)"
+            label="Existing page path (page identity)"
             value={seo.path}
             onChange={() => undefined}
             readOnly
@@ -4323,7 +4359,7 @@ function Seo({
             required
           />
           <Field
-            label="Focus phrase (editorial aid)"
+            label="Focus phrase (adds the URL prefix)"
             value={seo.focusPhrase}
             onChange={(v) => {
               setSeo({ ...seo, focusPhrase: v });
@@ -4332,17 +4368,16 @@ function Seo({
             maxLength={100}
           />
           <Field
+            label="URL preview (published when you save SEO settings)"
+            value={buildSeoRoutePreview(seo.path, seo.focusPhrase)}
+            onChange={() => undefined}
+            readOnly
+          />
+          <Field
             label="Related keywords (comma separated)"
-            value={seo.targetKeywords.join(", ")}
+            value={seo.targetKeywordsInput || ""}
             onChange={(v) => {
-              setSeo({
-                ...seo,
-                targetKeywords: v
-                  .split(",")
-                  .map((word) => word.trim())
-                  .filter(Boolean)
-                  .slice(0, 12),
-              });
+              setSeo({ ...seo, targetKeywordsInput: v });
               setSeoDirty(true);
             }}
             placeholder="Nashik local cab, Nashik airport taxi"
@@ -4476,6 +4511,9 @@ function Seo({
                       noindex: row.noindex,
                       focusPhrase: row.focusPhrase || "",
                       targetKeywords: row.targetKeywords || [],
+                      targetKeywordsInput: formatSeoKeywordInput(
+                        row.targetKeywords,
+                      ),
                       seoNotes: row.seoNotes || "",
                       ...(draft?.path === row.path ? draft : {}),
                     });
@@ -4513,6 +4551,7 @@ const initialSeo = {
   noindex: false,
   focusPhrase: "",
   targetKeywords: [] as string[],
+  targetKeywordsInput: "",
   seoNotes: "",
 };
 

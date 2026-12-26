@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 
 export type SeoRecord = {
   path: string;
+  routePath?: string;
   title: string;
   description: string;
   canonicalPath?: string;
@@ -82,7 +83,8 @@ export async function metadataWithSeoOverride(
     override.title?.trim() || fallback.openGraph?.title || undefined;
   const openGraphDescription =
     override.description?.trim() || fallback.openGraph?.description || description;
-  const canonical = override.canonicalPath?.trim() || path;
+  const canonical =
+    override.canonicalPath?.trim() || override.routePath?.trim() || path;
   return {
     ...fallback,
     title,

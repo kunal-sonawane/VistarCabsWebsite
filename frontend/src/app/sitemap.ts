@@ -32,6 +32,23 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   );
   const routePaths = routes.map((r) => `/${r.slug}`);
   const airportPaths = airports.map((a) => `/airports/${a.slug}`);
+  const seoRoutePaths = new Map<string, string>();
+  try {
+    const response = await fetch(getApiUrl() + "/api/public/seo/routes", {
+      cache: "no-store",
+      signal: AbortSignal.timeout(1600),
+    });
+    if (response.ok) {
+      const body = await response.json();
+      if (Array.isArray(body.items)) {
+        for (const item of body.items) {
+          if (item.path && item.routePath) {
+            seoRoutePaths.set(item.path, item.routePath);
+          }
+        }
+      }
+    }
+  } catch {}
   let cmsPaths: string[] = [];
   let dynamicBlogPaths: string[] = [];
   try {
@@ -58,7 +75,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         : [];
     }
   } catch {}
-  return [
+  const sourcePaths = [
     ...new Set([
       ...staticPaths,
       ...blogPaths,
@@ -70,7 +87,16 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       ...airportPaths,
       ...cmsPaths,
     ]),
-  ].map((path) => ({
+  ];
+  const currentPaths = Array.from(
+    new Set(
+      sourcePaths.map((path) => {
+        const current = seoRoutePaths.get(path || "/") || path;
+        return current === "/" ? "" : current;
+      }),
+    ),
+  );
+  return currentPaths.map((path) => ({
     url: `${base}${path || "/"}`,
     changeFrequency: path === "" ? "weekly" : "monthly",
     priority:

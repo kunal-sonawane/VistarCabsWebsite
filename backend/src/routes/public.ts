@@ -140,6 +140,61 @@ router.get("/pages/:slug", async (req, res, next) => {
   }
 });
 
+router.get("/seo/routes", async (_req, res, next) => {
+  try {
+    const items = await SeoOverride.find({
+      routePath: { $exists: true, $ne: "" },
+    })
+      .select("path routePath")
+      .lean();
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ ok: true, items });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get("/seo/resolve-route", async (req, res, next) => {
+  try {
+    const requestedPath =
+      typeof req.query.path === "string" ? req.query.path : "";
+    if (
+      !/^\/(?!\/)[a-z0-9\-/]*$/i.test(requestedPath) ||
+      requestedPath.length > 320
+    ) {
+      res.status(400).json({ ok: false, message: "Provide a valid page path." });
+      return;
+    }
+    const activeRoute = (await SeoOverride.findOne({ routePath: requestedPath })
+      .select("path routePath")
+      .lean()) as { path: string; routePath?: string } | null;
+    if (activeRoute?.routePath && activeRoute.routePath !== activeRoute.path) {
+      res.setHeader("Cache-Control", "no-store");
+      res.json({
+        ok: true,
+        item: { action: "rewrite", path: activeRoute.path },
+      });
+      return;
+    }
+    const knownRoute = (await SeoOverride.findOne({
+      $or: [{ path: requestedPath }, { previousRoutePaths: requestedPath }],
+    })
+      .select("path routePath")
+      .lean()) as { path: string; routePath?: string } | null;
+    const destination = knownRoute?.routePath || knownRoute?.path;
+    res.setHeader("Cache-Control", "no-store");
+    res.json({
+      ok: true,
+      item:
+        destination && destination !== requestedPath
+          ? { action: "redirect", path: destination }
+          : null,
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.get("/seo", async (req, res, next) => {
   try {
     const path = typeof req.query.path === "string" ? req.query.path : "";
@@ -150,7 +205,7 @@ router.get("/seo", async (req, res, next) => {
       return;
     }
     const row = await SeoOverride.findOne({ path })
-      .select("path title description canonicalPath noindex")
+      .select("path routePath title description canonicalPath noindex")
       .lean();
     res.setHeader("Cache-Control", "no-store, max-age=0");
     res.json({ ok: true, item: row || null });

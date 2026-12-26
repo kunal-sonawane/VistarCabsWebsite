@@ -125,6 +125,23 @@ const pageSchema = z
         path: ["publishAt"],
       });
   });
+function focusPhraseSlug(value: string) {
+  return value
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 100)
+    .replace(/-+$/g, "");
+}
+
+function buildSeoRoutePath(path: string, focusPhrase: string) {
+  if (path === "/") return "/";
+  const prefix = focusPhraseSlug(focusPhrase);
+  return prefix ? `/${prefix}${path}` : path;
+}
+
 const seoSchema = z
   .object({
     pageId: z
@@ -1057,7 +1074,84 @@ router.put("/seo", requireSeoEditor, async (req, res, next) => {
       });
       return;
     }
-    const values = { ...parsed.data, pageId, updatedBy: actor(req) };
+    const routePath = buildSeoRoutePath(
+      parsed.data.path,
+      parsed.data.focusPhrase,
+    );
+    if (routePath.length > 320) {
+      res.status(400).json({
+        ok: false,
+        code: "SEO_ROUTE_TOO_LONG",
+        message:
+          "The Focus phrase and existing page path produce a URL that is too long.",
+        errors: { focusPhrase: ["Shorten the Focus phrase and try again."] },
+      });
+      return;
+    }
+    const routePrefix = routePath.slice(1).split("/")[0];
+    if (
+      routePath !== parsed.data.path &&
+      ["api", "airports", "blogs", "cities", "pages", "vistar-console", "_next"].includes(
+        routePrefix,
+      )
+    ) {
+      res.status(400).json({
+        ok: false,
+        code: "SEO_ROUTE_RESERVED",
+        message:
+          "This Focus phrase would use a reserved website route. Choose a different phrase.",
+        errors: {
+          focusPhrase: ["Choose a phrase that starts with a different word."],
+        },
+      });
+      return;
+    }
+    const routeOwners = await SeoOverride.find({
+      $or: [{ routePath }, { path: routePath }, { previousRoutePaths: routePath }],
+    })
+      .select("_id")
+      .lean();
+    if (
+      routeOwners.some(
+        (owner) => String(owner._id) !== String(existing?._id || ""),
+      )
+    ) {
+      res.status(409).json({
+        ok: false,
+        code: "SEO_ROUTE_CONFLICT",
+        message:
+          "This Focus phrase would create a URL already assigned to another page. Change the phrase and retry.",
+        errors: {
+          focusPhrase: ["Choose a phrase that produces a unique URL."],
+        },
+      });
+      return;
+    }
+    const previousRoutePath = existing?.routePath || existing?.path || "";
+    const previousRoutePaths = Array.from(
+      new Set([
+        ...(Array.isArray(existing?.previousRoutePaths)
+          ? existing.previousRoutePaths
+          : []),
+        ...(previousRoutePath &&
+        previousRoutePath !== routePath &&
+        previousRoutePath !== parsed.data.path
+          ? [previousRoutePath]
+          : []),
+      ]),
+    )
+      .filter(
+        (value) =>
+          value && value !== routePath && value !== parsed.data.path,
+      )
+      .slice(-25);
+    const values = {
+      ...parsed.data,
+      pageId,
+      routePath,
+      previousRoutePaths,
+      updatedBy: actor(req),
+    };
     const row = existing
       ? await SeoOverride.findByIdAndUpdate(existing._id, values, {
           new: true,
